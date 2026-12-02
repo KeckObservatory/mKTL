@@ -15,7 +15,6 @@ import argparse
 import sys
 import mktl
 import select
-import time
 
 
 def main():
