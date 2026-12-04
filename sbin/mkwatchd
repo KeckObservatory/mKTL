@@ -1,0 +1,143 @@
+#! /usr/bin/env kpython3
+
+description = """
+This is a subprocess invoked by a mktl.Daemon instance; item and period values
+are specified on the command line, such that the parent process will be
+terminated if a given item does not change within the specified period.
+The period is specified in seconds. This program will exit without an error
+if no arguments are provided.
+"""
+
+import argparse
+import os
+import mktl
+import select
+import signal
+import sys
+
+terminated = set()
+
+
+def main():
+
+    config = parse_command_line()
+    arguments = config.pairs
+
+    if len(arguments) == 0:
+        print('No watched items specified, mkwatchd subprocess exiting.')
+        sys.exit(0)
+
+    if len(arguments) % 2 != 0:
+        raise ValueError('items and periods must be specified in pairs')
+
+    watched = dict()
+    arguments.reverse()
+    while True:
+        try:
+            key = arguments.pop()
+            period = arguments.pop()
+        except IndexError:
+            break
+
+        key = key.lower()
+        if key in watched:
+            raise ValueError('item specified multiple times: ' + key)
+
+        try:
+            period = float(period)
+        except:
+            raise ValueError('invalid period, expected a number: ' + period)
+
+        # The timestamps being checked will be in microseconds.
+        period = mktl.time.s_to_us(period)
+
+        watched[key] = period
+
+
+    # Make sure each item specified is usable. Since we're supposed to be
+    # a child process of the daemon providing these items, this should
+    # always be the case.
+
+    for key in watched.keys():
+        item = mktl.get(key)
+
+    # Take the simple approach of checking watched items on a synchronous
+    # basis rather than looking at each specified period and optimizing
+    # the next check according to what's requested.
+
+    def checker(watched=watched):
+        check_watched(watched)
+
+    mktl.poll.start(checker, 5)
+
+
+    # All that's left is to keep running, and exit cleanly if the parent
+    # process stops for any reason.
+
+    mask = select.POLLIN | select.POLLPRI
+    poller = select.poll()
+    poller.register(sys.stdin, mask)
+
+    while True:
+        try:
+            events = poller.poll(30000)
+        except (KeyboardInterrupt, SystemExit):
+            break
+
+        for descriptor,event in events:
+            if event & select.POLLERR:
+                # Can't print a message about closing, if stdin is gone that
+                # means stdout and stderr are gone too.
+                sys.exit(0)
+
+            if event & select.POLLIN:
+                try:
+                    data = sys.stdin.read(1024)
+                except (KeyboardInterrupt, OSError):
+                    data = ''
+
+                if data == '':
+                    sys.exit(0)
+
+
+
+def parse_command_line():
+
+    arguments = dict()
+    arguments['formatter_class'] = argparse.RawDescriptionHelpFormatter
+    arguments['description'] = description
+    ##arguments['epilog'] = epilog
+
+    parser = argparse.ArgumentParser(**arguments)
+
+    parser.add_argument('pairs', nargs='*', help='An arbitrary sequence of item and period pairs')
+
+    parsed = parser.parse_args()
+    return parsed
+
+
+
+def check_watched(watched):
+
+    now = mktl.time.time_us()
+
+    for key in watched.keys():
+        item = mktl.get(key)
+        period = watched[key]
+        expiration = item.timestamp + period
+
+        if now > expiration:
+            parent_process = os.getppid()
+
+            if parent_process in terminated:
+                os.kill(parent_process, signal.SIGKILL)
+            else:
+                os.kill(parent_process, signal.SIGTERM)
+                terminated.add(parent_process)
+
+
+
+if __name__ == '__main__':
+    main()
+
+# vim: set expandtab tabstop=8 softtabstop=4 shiftwidth=4 autoindent:
