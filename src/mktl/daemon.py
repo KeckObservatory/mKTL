@@ -198,6 +198,7 @@ class Daemon:
         self.setup_final()
         self._setup_polling()
         poll.resume()
+        self._begin_watchdog()
         self.logger.debug('setup() sequence complete')
 
         # Ready to go on the air.
@@ -472,7 +473,44 @@ class Daemon:
         arguments.append(self.store.name)
         arguments.append(self.block_uuid)
 
-        self.persistence = subprocess.Popen(arguments)
+        self._persistence = subprocess.Popen(arguments)
+
+
+    def _begin_watchdog(self):
+        """ Start the background process responsible for monitoring
+            configured heartbeats and terminating the daemon if they
+            are no longer changing.
+        """
+
+        daemon = sys.argv[0]
+        dirname = os.path.dirname(daemon)
+        mkwatchd = os.path.join(dirname, 'mkwatchd')
+
+        key = '_' + self.alias + 'hrt'
+        item = self.store[key]
+
+        if item.value is None or len(item.value) == 0:
+            return
+
+        watched = list()
+        keys = item.value.keys()
+        for key in item.value.keys():
+            period = item.value[key]
+
+            if '.' in key:
+                pass
+            else:
+                key = self.store.name + '.' + key
+
+            watched.append(key)
+            watched.append(str(period))
+
+        arguments = list()
+        arguments.append(sys.executable)
+        arguments.append(mkwatchd)
+        arguments.extend(watched)
+
+        self._watchdog = subprocess.Popen(arguments)
 
 
     def _restore(self):
@@ -655,6 +693,12 @@ class Daemon:
         items[key]['type'] = 'string'
         items[key]['initial'] = socket.getfqdn()
         items[key]['settable'] = False
+
+        key = '_' + self.alias + 'hrt'
+        items[key] = dict()
+        items[key]['description'] = 'Items to use as a heartbeat for this daemon. This is a dictionary, with item keys as the keys, and a period of seconds within which that item is expected to change. The daemon will be terminated if the heartbeat stops changing.'
+        items[key]['initial'] = {'_' + self.alias + 'clk': 5}
+        items[key]['persist'] = True
 
         key = '_' + self.alias + 'mem'
         items[key] = dict()
