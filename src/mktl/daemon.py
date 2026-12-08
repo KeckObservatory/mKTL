@@ -64,6 +64,7 @@ class Daemon:
         self._cleanup = self.cleanup
         self.cleanup = self._cleanup_wrapper
         self.shutdown = threading.Event()
+        self._sub_lock = threading.Lock()
 
         # Allow subclasses to parse their own configuration file prior to
         # describing or substantiating any items.
@@ -498,6 +499,16 @@ class Daemon:
             configured heartbeats and terminating the daemon if they
             are no longer changing.
         """
+
+        self._sub_lock.acquire()
+
+        try:
+            return self._begin_watchdog_protected()
+        finally:
+            self._sub_lock.release()
+
+
+    def _begin_watchdog_protected(self):
 
         if self._watchdog is None:
             pass
