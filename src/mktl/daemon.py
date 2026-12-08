@@ -4,6 +4,7 @@ import logging
 import os
 import queue
 import resource
+import shutil
 import socket
 import subprocess
 import sys
@@ -475,6 +476,14 @@ class Daemon:
         dirname = os.path.dirname(daemon)
         mkpersistd = os.path.join(dirname, 'mkpersistd')
 
+        if os.path.exists(mkpersistd):
+            pass
+        else:
+            mkpersistd = shutil.which('mkpersistd')
+            if mkpersistd is None:
+                self.logger.warn('mkpersistd executable not found, persistence disabled')
+                return
+
         arguments = list()
         arguments.append(sys.executable)
         arguments.append(mkpersistd)
@@ -498,6 +507,14 @@ class Daemon:
         daemon = sys.argv[0]
         dirname = os.path.dirname(daemon)
         mkwatchd = os.path.join(dirname, 'mkwatchd')
+
+        if os.path.exists(mkwatchd):
+            pass
+        else:
+            mkwatchd = shutil.which('mkwatchd')
+            if mkwatchd is None:
+                self.logger.warn('mkwatchd executable not found, heartbeat watchdog disabled')
+                return
 
         key = '_' + self.alias + 'hrt'
         item = self.store[key]
