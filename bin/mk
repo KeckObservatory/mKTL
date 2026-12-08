@@ -22,6 +22,7 @@ Example usage:
 """
 
 import argparse
+import ast
 import datetime
 import mktl
 import os
@@ -97,6 +98,11 @@ def parse_command_line():
         default=None,
         action='store_true',
         help='Show the unformatted value for get requests, and interpret the provided value as unformatted for set requests. The default is to use the formatted value.')
+
+    parser.add_argument('--literal',
+        default=False,
+        action='store_true',
+        help='For set requests, interpret the provided value as a literal Python object; otherwise, it would be interpreted as a string. This enables setting dictionaries, lists, tuples, and other similar constructs on the command line, though care must be taken to properly quote any such values.')
 
     parser.add_argument('--terse',
         default=False,
@@ -432,16 +438,22 @@ def execute_set_requests(requests):
             failed = True
             continue
 
-        # The requests from the command line are always strings. Try to
-        # represent them as numbers, regardless of the underlying item type.
+        # The requests from the command line are always strings.
 
-        try:
-            request = int(request)
-        except:
+        if requests.literal:
+            request = ast.literal_eval(request)
+        else:
+            # For non-literal requests, there is still value in attempting to
+            # represent the request as an integer first, and as a floating
+            # point number, rather than passing the request as a string.
+
             try:
-                request = float(request)
+                request = int(request)
             except:
-                pass
+                try:
+                    request = float(request)
+                except:
+                    pass
 
         # Because the Item.set() call could be handled in a non-blocking manner,
         # any formatted requests need to be converted explicitly rather than
