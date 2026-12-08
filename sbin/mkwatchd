@@ -88,6 +88,7 @@ def main():
     poller.register(sys.stdin, mask)
     poller.register(notify_receive, mask)
     notify_fd = notify_receive.fileno()
+    do_sleep = False
 
     while True:
         try:
@@ -99,11 +100,10 @@ def main():
             # The parent process was reassigned, it's time to exit.
             sys.exit(0)
 
-        do_sleep = False
         for descriptor,event in events:
             if descriptor == notify_fd:
-                # Wake up received. Do a short sleep to avoid burning CPU,
-                # and go back to the top of the loop.
+                # poll() calls will now return immediately. Introduce
+                # a short sleep to avoid burning CPU.
                 do_sleep = True
 
             elif event & select.POLLERR:
