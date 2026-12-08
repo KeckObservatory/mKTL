@@ -308,12 +308,15 @@ class Daemon:
 
 
     def add_item(self, item_class, key, *args, **kwargs):
-        """ Add an :class:`mktl.Item` to this daemon instance; this is the entry
-            point for establishing an authoritative item, one that will handle
-            inbound get/set request and the like. The *args* and *kwargs* will
-            be passed directly to the *item_class* when it is called to be
-            instantiated; note that a default :class:`mktl.Item` takes no
-            additional arguments, this is only meaningful for custom subclasses.
+        """ Add an :class:`mktl.Item` to this daemon instance; this is the
+            entry point for establishing an authoritative item, one that will
+            handle inbound get/set request and the like. The *args* and
+            *kwargs* will be passed directly to the *item_class* when it is
+            called to be instantiated; note that a default :class:`mktl.Item`
+            takes no additional arguments, this is only meaningful for custom
+            subclasses.
+
+            The created item is returned to the caller.
         """
 
         key = key.lower()
@@ -371,6 +374,8 @@ class Daemon:
 
                 if callback:
                     created.register(callback)
+
+        return created
 
 
     def add_performer(self, key, request, method):
@@ -758,8 +763,8 @@ class Daemon:
         self.add_item(ProcessorUsage, '_' + self.alias + 'cpu')
         self.add_item(MemoryUsage, '_' + self.alias + 'mem')
 
-        self.add_item(item.Item, '_' + self.alias + 'hrt')
-        self.store['_' + self.alias + 'hrt'].register(self._restart_watchdog)
+        hrt = self.add_item(item.Item, '_' + self.alias + 'hrt')
+        hrt.register(self._restart_watchdog)
 
 
     def _setup_missing(self):
