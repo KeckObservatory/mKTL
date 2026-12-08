@@ -188,6 +188,9 @@ class Daemon:
         # daemon the call to _restore() is a no-op, and the persistence
         # subprocess will exit.
 
+        self._persistence = None
+        self._watchdog = None
+
         self._restore()
         self._begin_persistence()
 
@@ -482,6 +485,11 @@ class Daemon:
             are no longer changing.
         """
 
+        if self._watchdog is None:
+            pass
+        else:
+            return
+
         daemon = sys.argv[0]
         dirname = os.path.dirname(daemon)
         mkwatchd = os.path.join(dirname, 'mkwatchd')
@@ -529,6 +537,21 @@ class Daemon:
                 # cannot be restored. Ignore it.
                 continue
             item.req_set(faux_message)
+
+
+    def _restart_watchdog(self, *args, **kwargs):
+
+        self._stop_watchdog()
+        self._begin_watchdog()
+
+
+    def _stop_watchdog(self):
+
+        if self._watchdog is None:
+            return
+
+        self._watchdog.terminate()
+        self._watchdog = None
 
 
     def cleanup(self, *args, **kwargs):
@@ -734,6 +757,9 @@ class Daemon:
         self.add_item(Uptime, '_' + self.alias + 'clk')
         self.add_item(ProcessorUsage, '_' + self.alias + 'cpu')
         self.add_item(MemoryUsage, '_' + self.alias + 'mem')
+
+        self.add_item(item.Item, '_' + self.alias + 'hrt')
+        self.store['_' + self.alias + 'hrt'].register(self._restart_watchdog)
 
 
     def _setup_missing(self):
