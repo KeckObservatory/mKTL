@@ -481,7 +481,7 @@ class Daemon:
         else:
             mkpersistd = shutil.which('mkpersistd')
             if mkpersistd is None:
-                self.logger.warn('mkpersistd executable not found, persistence disabled')
+                self.logger.warning('mkpersistd executable not found, persistence disabled')
                 return
 
         arguments = list()
@@ -513,7 +513,7 @@ class Daemon:
         else:
             mkwatchd = shutil.which('mkwatchd')
             if mkwatchd is None:
-                self.logger.warn('mkwatchd executable not found, heartbeat watchdog disabled')
+                self.logger.warning('mkwatchd executable not found, heartbeat watchdog disabled')
                 return
 
         key = '_' + self.alias + 'hrt'
