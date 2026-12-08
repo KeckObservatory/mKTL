@@ -112,7 +112,7 @@ metadata about an individual daemon, will all have the store name and alias
 as the first elements of the key, including a leading underscore after the
 store name; for example, ``kpfguide._disp1``. The built-in items append a
 functional suffix to this common prefix, yielding full keys like
-``kpfguide._disp1cfg`` and ``kpfguide_disp1clk``.
+``kpfguide._disp1cfg`` and ``kpfguide._disp1clk``.
 
 The built-in items defined in this fashion are typically read-only, though
 there are some exceptions.
@@ -147,6 +147,13 @@ there are some exceptions.
   * - **host**
     - The locally defined hostname for where this daemon is running.
       No guarantees are made about the external validity of this name.
+
+  * - **hrt**
+    - A declaration of heartbeat items and expiration periods for each item.
+      The value is declared as an associative array, with item keys as the
+      keys, and numeric periods as the value. For example::
+
+        {'kpfguide._disp1clk': 5}
 
   * - **mem**
     - An instantaneous measurement of the physical memory consumption by this

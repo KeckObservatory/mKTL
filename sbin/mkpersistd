@@ -1,7 +1,7 @@
 #! /usr/bin/env kpython3
 
 description = """
-This is a subprocess invoked by a mktl.Daemon.Store instance; its sole purpose
+This is a subprocess invoked by a mktl.Daemon instance; its sole purpose
 is to receive broadcasts of any 'persistent' items and queue any/all incoming
 updates for persistent storage to disk. Where and how the value is stored is
 governed entirely by the mktl/persist.py code.
@@ -15,7 +15,6 @@ import argparse
 import sys
 import mktl
 import select
-import time
 
 
 def main():

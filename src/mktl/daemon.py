@@ -4,6 +4,7 @@ import logging
 import os
 import queue
 import resource
+import shutil
 import socket
 import subprocess
 import sys
@@ -63,6 +64,7 @@ class Daemon:
         self._cleanup = self.cleanup
         self.cleanup = self._cleanup_wrapper
         self.shutdown = threading.Event()
+        self._sub_lock = threading.Lock()
 
         # Allow subclasses to parse their own configuration file prior to
         # describing or substantiating any items.
@@ -188,6 +190,9 @@ class Daemon:
         # daemon the call to _restore() is a no-op, and the persistence
         # subprocess will exit.
 
+        self._persistence = None
+        self._watchdog = None
+
         self._restore()
         self._begin_persistence()
 
@@ -198,6 +203,7 @@ class Daemon:
         self.setup_final()
         self._setup_polling()
         poll.resume()
+        self._begin_watchdog()
         self.logger.debug('setup() sequence complete')
 
         # Ready to go on the air.
@@ -304,12 +310,15 @@ class Daemon:
 
 
     def add_item(self, item_class, key, *args, **kwargs):
-        """ Add an :class:`mktl.Item` to this daemon instance; this is the entry
-            point for establishing an authoritative item, one that will handle
-            inbound get/set request and the like. The *args* and *kwargs* will
-            be passed directly to the *item_class* when it is called to be
-            instantiated; note that a default :class:`mktl.Item` takes no
-            additional arguments, this is only meaningful for custom subclasses.
+        """ Add an :class:`mktl.Item` to this daemon instance; this is the
+            entry point for establishing an authoritative item, one that will
+            handle inbound get/set request and the like. The *args* and
+            *kwargs* will be passed directly to the *item_class* when it is
+            called to be instantiated; note that a default :class:`mktl.Item`
+            takes no additional arguments, this is only meaningful for custom
+            subclasses.
+
+            The created item is returned to the caller.
         """
 
         key = key.lower()
@@ -367,6 +376,8 @@ class Daemon:
 
                 if callback:
                     created.register(callback)
+
+        return created
 
 
     def add_performer(self, key, request, method):
@@ -466,13 +477,81 @@ class Daemon:
         dirname = os.path.dirname(daemon)
         mkpersistd = os.path.join(dirname, 'mkpersistd')
 
+        if os.path.exists(mkpersistd):
+            pass
+        else:
+            mkpersistd = shutil.which('mkpersistd')
+            if mkpersistd is None:
+                self.logger.warning('mkpersistd executable not found, persistence disabled')
+                return
+
         arguments = list()
         arguments.append(sys.executable)
         arguments.append(mkpersistd)
         arguments.append(self.store.name)
         arguments.append(self.block_uuid)
 
-        self.persistence = subprocess.Popen(arguments)
+        self._persistence = subprocess.Popen(arguments)
+
+
+    def _begin_watchdog(self):
+        """ Start the background process responsible for monitoring
+            configured heartbeats and terminating the daemon if they
+            are no longer changing.
+        """
+
+        self._sub_lock.acquire()
+
+        try:
+            return self._begin_watchdog_protected()
+        finally:
+            self._sub_lock.release()
+
+
+    def _begin_watchdog_protected(self):
+
+        if self._watchdog is None:
+            pass
+        else:
+            return
+
+        daemon = sys.argv[0]
+        dirname = os.path.dirname(daemon)
+        mkwatchd = os.path.join(dirname, 'mkwatchd')
+
+        if os.path.exists(mkwatchd):
+            pass
+        else:
+            mkwatchd = shutil.which('mkwatchd')
+            if mkwatchd is None:
+                self.logger.warning('mkwatchd executable not found, heartbeat watchdog disabled')
+                return
+
+        key = '_' + self.alias + 'hrt'
+        item = self.store[key]
+
+        if item.value is None or len(item.value) == 0:
+            return
+
+        watched = list()
+        keys = item.value.keys()
+        for key in item.value.keys():
+            period = item.value[key]
+
+            if '.' in key:
+                pass
+            else:
+                key = self.store.name + '.' + key
+
+            watched.append(key)
+            watched.append(str(period))
+
+        arguments = list()
+        arguments.append(sys.executable)
+        arguments.append(mkwatchd)
+        arguments.extend(watched)
+
+        self._watchdog = subprocess.Popen(arguments)
 
 
     def _restore(self):
@@ -491,6 +570,21 @@ class Daemon:
                 # cannot be restored. Ignore it.
                 continue
             item.req_set(faux_message)
+
+
+    def _restart_watchdog(self, *args, **kwargs):
+
+        self._stop_watchdog()
+        self._begin_watchdog()
+
+
+    def _stop_watchdog(self):
+
+        if self._watchdog is None:
+            return
+
+        self._watchdog.terminate()
+        self._watchdog = None
 
 
     def cleanup(self, *args, **kwargs):
@@ -656,6 +750,12 @@ class Daemon:
         items[key]['initial'] = socket.getfqdn()
         items[key]['settable'] = False
 
+        key = '_' + self.alias + 'hrt'
+        items[key] = dict()
+        items[key]['description'] = 'Items to use as a heartbeat for this daemon. This is a dictionary, with item keys as the keys, and a period of seconds within which that item is expected to change. The daemon will be terminated if the heartbeat stops changing.'
+        items[key]['initial'] = {'_' + self.alias + 'clk': 5}
+        items[key]['persist'] = True
+
         key = '_' + self.alias + 'mem'
         items[key] = dict()
         items[key]['description'] = 'Physical memory consumption by this daemon.'
@@ -690,6 +790,9 @@ class Daemon:
         self.add_item(Uptime, '_' + self.alias + 'clk')
         self.add_item(ProcessorUsage, '_' + self.alias + 'cpu')
         self.add_item(MemoryUsage, '_' + self.alias + 'mem')
+
+        hrt = self.add_item(item.Item, '_' + self.alias + 'hrt')
+        hrt.register(self._restart_watchdog)
 
 
     def _setup_missing(self):
