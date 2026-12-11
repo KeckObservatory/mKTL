@@ -485,13 +485,13 @@ class Daemon:
                 self.logger.warning('mkpersistd executable not found, persistence disabled')
                 return
 
-        arguments = list()
-        arguments.append(sys.executable)
-        arguments.append(mkpersistd)
-        arguments.append(self.store.name)
-        arguments.append(self.block_uuid)
+        to_execute = list()
+        to_execute.append(sys.executable)
+        to_execute.append(mkpersistd)
+        to_execute.append(self.store.name)
+        to_execute.append(self.block_uuid)
 
-        self._persistence = subprocess.Popen(arguments)
+        self._persistence = subprocess.Popen(to_execute)
 
 
     def _begin_watchdog(self):
@@ -546,12 +546,12 @@ class Daemon:
             watched.append(key)
             watched.append(str(period))
 
-        arguments = list()
-        arguments.append(sys.executable)
-        arguments.append(mkwatchd)
-        arguments.extend(watched)
+        to_execute = list()
+        to_execute.append(sys.executable)
+        to_execute.append(mkwatchd)
+        to_execute.extend(watched)
 
-        self._watchdog = subprocess.Popen(arguments)
+        self._watchdog = subprocess.Popen(to_execute)
 
 
     def _restore(self):
