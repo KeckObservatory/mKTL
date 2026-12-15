@@ -1417,7 +1417,19 @@ def _flush_persistent():
     """ Request that any/all background threads with queued :func:`save` calls
         flush their queue out to disk. This call will block until the flush is
         complete.
+
+        This is only relevant when _save_persistent() is invoked, though it is
+        registered with atexit in all circumstances. Most of the time it will
+        be a no-op.
     """
+
+    # Because this is so frequently a no-op, make a redundant fast check of
+    # whether persist_queues is empty. This speeds up the average case.
+
+    if persist_queues:
+        pass
+    else:
+        return
 
     for uuid in persist_queues.keys():
         pending = persist_queues[uuid]
