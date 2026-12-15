@@ -6,6 +6,7 @@ import queue
 import resource
 import shutil
 import socket
+import signal
 import subprocess
 import sys
 import threading
@@ -65,6 +66,9 @@ class Daemon:
         self.cleanup = self._cleanup_wrapper
         self.shutdown = threading.Event()
         self._sub_lock = threading.Lock()
+
+        self._previous_sigint = signal.signal(signal.SIGINT, self._cleanup_sigint)
+        self._previous_sigterm = signal.signal(signal.SIGTERM, self._cleanup_sigterm)
 
         # Allow subclasses to parse their own configuration file prior to
         # describing or substantiating any items.
@@ -597,6 +601,40 @@ class Daemon:
         """
 
         pass
+
+
+    def _cleanup_sigint(self, signal_number, stack_frame):
+        """ Handle SIGINT.
+        """
+
+        self.logger.info('mktl.Daemon caught SIGINT.')
+        self._cleanup_wrapper()
+        self.stop()
+
+        # Honor the previous signal handler, if any.
+
+        if callable(self._previous_sigint):
+            self._previous_sigint(signal_number, stack_frame)
+        elif self._previous_sigint == signal.SIG_DFL:
+            signal.signal(signal_number, signal.SIG_DFL)
+            signal.raise_signal(signal_number)
+
+
+    def _cleanup_sigterm(self, signal_number, stack_frame):
+        """ Handle SIGTERM.
+        """
+
+        self.logger.info('mktl.Daemon caught SIGTERM.')
+        self._cleanup_wrapper()
+        self.stop()
+
+        # Honor the previous signal handler, if any.
+
+        if callable(self._previous_sigterm):
+            self._previous_sigterm(signal_number, stack_frame)
+        elif self._previous_sigterm == signal.SIG_DFL:
+            signal.signal(signal_number, signal.SIG_DFL)
+            signal.raise_signal(signal_number)
 
 
     def _cleanup_wrapper(self, *args, **kwargs):
