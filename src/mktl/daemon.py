@@ -1329,7 +1329,7 @@ def _used_ports():
 
 
 
-persist_queues = dict()
+_persist_queues = dict()
 
 
 def _load_persistent(store, uuid):
@@ -1392,7 +1392,7 @@ def _save_persistent(item, *args, **kwargs):
     uuid = item.description['blkid']
 
     try:
-        pending = persist_queues[uuid]
+        pending = _persist_queues[uuid]
     except KeyError:
         pending = PendingPersistence(uuid)
 
@@ -1424,15 +1424,15 @@ def _flush_persistent():
     """
 
     # Because this is so frequently a no-op, make a redundant fast check of
-    # whether persist_queues is empty. This speeds up the average case.
+    # whether _persist_queues is empty. This speeds up the average case.
 
-    if persist_queues:
+    if _persist_queues:
         pass
     else:
         return
 
-    for uuid in persist_queues.keys():
-        pending = persist_queues[uuid]
+    for uuid in _persist_queues.keys():
+        pending = _persist_queues[uuid]
         pending.flush()
 
 
@@ -1447,7 +1447,7 @@ class PendingPersistence:
 
     def __init__(self, uuid):
 
-        persist_queues[uuid] = self
+        _persist_queues[uuid] = self
 
         base_directory = meta.directory()
         uuid_directory = os.path.join(base_directory, 'daemon', 'persist', uuid)
