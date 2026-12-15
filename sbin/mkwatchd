@@ -85,10 +85,8 @@ def main():
 
     mask = select.POLLIN | select.POLLPRI
     poller = select.poll()
-    poller.register(sys.stdin, mask)
     poller.register(notify_receive, mask)
     notify_fd = notify_receive.fileno()
-    do_sleep = False
 
     while True:
         try:
@@ -104,24 +102,7 @@ def main():
             if descriptor == notify_fd:
                 # poll() calls will now return immediately. Introduce
                 # a short sleep to avoid burning CPU.
-                do_sleep = True
-
-            elif event & select.POLLERR:
-                # stdin is gone, the parent process is gone too.
-                sys.exit(0)
-
-            elif event & select.POLLIN:
-                try:
-                    data = sys.stdin.read(1024)
-                except (KeyboardInterrupt, OSError):
-                    data = ''
-
-                if data == '':
-                    # stdin is gone, the parent process is gone too.
-                    sys.exit(0)
-
-        if do_sleep:
-            time.sleep(0.1)
+                time.sleep(0.1)
 
 
 
@@ -154,18 +135,25 @@ def check_watched(watched):
             logger = logging.getLogger(__name__)
 
             logger.info('mkwatchd: heartbeat failed: ' + key)
-            logger.info("mkwatchd: heartbeat failed: last change %s (us)" % item.timestamp)
+            logger.info("mkwatchd: heartbeat failed: last change %s (us)" % (item.timestamp))
 
             if parent_process in terminated:
-                logger.info("mkwatchd: sending SIGKILL to process ID %d", parent_process)
-                os.kill(parent_process, signal.SIGKILL)
+                signal_text = 'SIGKILL'
+                signal_number = signal.SIGKILL
             else:
-                logger.info("mkwatchd: sending SIGTERM to process ID %d", parent_process)
-                os.kill(parent_process, signal.SIGTERM)
+                signal_text = 'SIGTERM'
+                signal_number = signal.SIGTERM
+
+            logger.info("mkwatchd: sending %s to process ID %d" % (signal_text, parent_process))
+
+            try:
+                os.kill(parent_process, signal_number)
+            except ProcessLookupError:
+                notify_send.send(b'Parent gone, time to exit')
+
+            if signal_number == signal.SIGTERM:
                 notify_send.send(b'Wake up')
                 terminated.add(parent_process)
-
-    logger = logging.getLogger(__name__)
 
 
 
