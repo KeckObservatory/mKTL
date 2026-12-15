@@ -49,7 +49,7 @@ class Daemon:
     def __init__(self, store, alias, options=None):
 
         self.logger = logging.getLogger(__name__)
-        self.logger.info("daemon starting for store %s, alias %s", store, alias)
+        self.logger.info("mktl.Daemon starting for store %s, alias %s", store, alias)
 
         self.alias = alias
         self.options = options
