@@ -582,6 +582,15 @@ class Daemon:
         self._begin_watchdog()
 
 
+    def _stop_persistence(self):
+
+        if self._persistence is None:
+            return
+
+        self._persistence.terminate()
+        self._persistence = None
+
+
     def _stop_watchdog(self):
 
         if self._watchdog is None:
@@ -638,14 +647,18 @@ class Daemon:
 
 
     def _cleanup_wrapper(self, *args, **kwargs):
-        """ Wrapper method to ensure the :func:`Daemon.cleanup` method is only
-            invoked a single time.
+        """ This wrapper method has two primary objectives: to execute
+            all cleanup actions required by the daemon class, and ensure
+            the :func:`Daemon.cleanup` method, which is the cleanup entry
+            point for custom subclasses, is only invoked a single time.
         """
 
         if self._cleanup_invoked:
             return
         else:
             self._cleanup_invoked = True
+            self._stop_persistence()
+            self._stop_watchdog()
             return self._cleanup(*args, **kwargs)
 
 
