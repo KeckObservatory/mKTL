@@ -14,6 +14,7 @@ is to lighten the resource load on the 'main' daemon process.
 import argparse
 import sys
 import mktl
+import signal
 import threading
 
 
@@ -65,6 +66,9 @@ def main():
         print('No persistent items found, mkpersistd subprocess exiting.')
         sys.exit(0)
 
+
+    signal.signal(signal.SIGINT, mktl.daemon._flush_persistent)
+    signal.signal(signal.SIGTERM, mktl.daemon._flush_persistent)
 
     while True:
         try:
