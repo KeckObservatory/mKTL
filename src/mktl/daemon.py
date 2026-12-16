@@ -1464,7 +1464,7 @@ def _save_persistent(item, *args, **kwargs):
 
 
 
-def _flush_persistent():
+def _flush_persistent(*args, **kwargs):
     """ Request that any/all background threads with queued :func:`save` calls
         flush their queue out to disk. This call will block until the flush is
         complete.
