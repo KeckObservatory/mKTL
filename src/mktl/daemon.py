@@ -6,6 +6,7 @@ import queue
 import resource
 import shutil
 import socket
+import signal
 import subprocess
 import sys
 import threading
@@ -48,7 +49,7 @@ class Daemon:
     def __init__(self, store, alias, options=None):
 
         self.logger = logging.getLogger(__name__)
-        self.logger.info("daemon starting for store %s, alias %s", store, alias)
+        self.logger.info("mktl.Daemon starting for store %s, alias %s", store, alias)
 
         self.alias = alias
         self.options = options
@@ -65,6 +66,9 @@ class Daemon:
         self.cleanup = self._cleanup_wrapper
         self.shutdown = threading.Event()
         self._sub_lock = threading.Lock()
+
+        self._previous_sigint = signal.signal(signal.SIGINT, self._cleanup_sigint)
+        self._previous_sigterm = signal.signal(signal.SIGTERM, self._cleanup_sigterm)
 
         # Allow subclasses to parse their own configuration file prior to
         # describing or substantiating any items.
@@ -485,13 +489,13 @@ class Daemon:
                 self.logger.warning('mkpersistd executable not found, persistence disabled')
                 return
 
-        arguments = list()
-        arguments.append(sys.executable)
-        arguments.append(mkpersistd)
-        arguments.append(self.store.name)
-        arguments.append(self.block_uuid)
+        to_execute = list()
+        to_execute.append(sys.executable)
+        to_execute.append(mkpersistd)
+        to_execute.append(self.store.name)
+        to_execute.append(self.block_uuid)
 
-        self._persistence = subprocess.Popen(arguments)
+        self._persistence = subprocess.Popen(to_execute)
 
 
     def _begin_watchdog(self):
@@ -546,12 +550,12 @@ class Daemon:
             watched.append(key)
             watched.append(str(period))
 
-        arguments = list()
-        arguments.append(sys.executable)
-        arguments.append(mkwatchd)
-        arguments.extend(watched)
+        to_execute = list()
+        to_execute.append(sys.executable)
+        to_execute.append(mkwatchd)
+        to_execute.extend(watched)
 
-        self._watchdog = subprocess.Popen(arguments)
+        self._watchdog = subprocess.Popen(to_execute)
 
 
     def _restore(self):
@@ -578,6 +582,15 @@ class Daemon:
         self._begin_watchdog()
 
 
+    def _stop_persistence(self):
+
+        if self._persistence is None:
+            return
+
+        self._persistence.terminate()
+        self._persistence = None
+
+
     def _stop_watchdog(self):
 
         if self._watchdog is None:
@@ -599,15 +612,53 @@ class Daemon:
         pass
 
 
+    def _cleanup_sigint(self, signal_number, stack_frame):
+        """ Handle SIGINT.
+        """
+
+        self.logger.info('mktl.Daemon caught SIGINT.')
+        self._cleanup_wrapper()
+        self.stop()
+
+        # Honor the previous signal handler, if any.
+
+        if callable(self._previous_sigint):
+            self._previous_sigint(signal_number, stack_frame)
+        elif self._previous_sigint == signal.SIG_DFL:
+            signal.signal(signal_number, signal.SIG_DFL)
+            signal.raise_signal(signal_number)
+
+
+    def _cleanup_sigterm(self, signal_number, stack_frame):
+        """ Handle SIGTERM.
+        """
+
+        self.logger.info('mktl.Daemon caught SIGTERM.')
+        self._cleanup_wrapper()
+        self.stop()
+
+        # Honor the previous signal handler, if any.
+
+        if callable(self._previous_sigterm):
+            self._previous_sigterm(signal_number, stack_frame)
+        elif self._previous_sigterm == signal.SIG_DFL:
+            signal.signal(signal_number, signal.SIG_DFL)
+            signal.raise_signal(signal_number)
+
+
     def _cleanup_wrapper(self, *args, **kwargs):
-        """ Wrapper method to ensure the :func:`Daemon.cleanup` method is only
-            invoked a single time.
+        """ This wrapper method has two primary objectives: to execute
+            all cleanup actions required by the daemon class, and ensure
+            the :func:`Daemon.cleanup` method, which is the cleanup entry
+            point for custom subclasses, is only invoked a single time.
         """
 
         if self._cleanup_invoked:
             return
         else:
             self._cleanup_invoked = True
+            self._stop_persistence()
+            self._stop_watchdog()
             return self._cleanup(*args, **kwargs)
 
 
@@ -1329,7 +1380,7 @@ def _used_ports():
 
 
 
-persist_queues = dict()
+_persist_queues = dict()
 
 
 def _load_persistent(store, uuid):
@@ -1392,7 +1443,7 @@ def _save_persistent(item, *args, **kwargs):
     uuid = item.description['blkid']
 
     try:
-        pending = persist_queues[uuid]
+        pending = _persist_queues[uuid]
     except KeyError:
         pending = PendingPersistence(uuid)
 
@@ -1413,14 +1464,26 @@ def _save_persistent(item, *args, **kwargs):
 
 
 
-def _flush_persistent():
+def _flush_persistent(*args, **kwargs):
     """ Request that any/all background threads with queued :func:`save` calls
         flush their queue out to disk. This call will block until the flush is
         complete.
+
+        This is only relevant when _save_persistent() is invoked, though it is
+        registered with atexit in all circumstances. Most of the time it will
+        be a no-op.
     """
 
-    for uuid in persist_queues.keys():
-        pending = persist_queues[uuid]
+    # Because this is so frequently a no-op, make a redundant fast check of
+    # whether _persist_queues is empty. This speeds up the average case.
+
+    if _persist_queues:
+        pass
+    else:
+        return
+
+    for uuid in _persist_queues.keys():
+        pending = _persist_queues[uuid]
         pending.flush()
 
 
@@ -1435,7 +1498,7 @@ class PendingPersistence:
 
     def __init__(self, uuid):
 
-        persist_queues[uuid] = self
+        _persist_queues[uuid] = self
 
         base_directory = meta.directory()
         uuid_directory = os.path.join(base_directory, 'daemon', 'persist', uuid)
