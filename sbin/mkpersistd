@@ -14,7 +14,10 @@ is to lighten the resource load on the 'main' daemon process.
 import argparse
 import sys
 import mktl
-import select
+import threading
+
+
+shutdown = threading.Event()
 
 
 def main():
@@ -62,30 +65,15 @@ def main():
         print('No persistent items found, mkpersistd subprocess exiting.')
         sys.exit(0)
 
-    mask = select.POLLIN | select.POLLPRI
-    poller = select.poll()
-    poller.register(sys.stdin, mask)
 
     while True:
         try:
-            events = poller.poll(30000)
+            shutting_down = shutdown.wait(timeout=30)
         except (KeyboardInterrupt, SystemExit):
             break
 
-        for descriptor,event in events:
-            if event & select.POLLERR:
-                # Can't print a message about closing, if stdin is gone that
-                # means stdout and stderr are gone too.
-                sys.exit(0)
-
-            if event & select.POLLIN:
-                try:
-                    data = sys.stdin.read(1024)
-                except (KeyboardInterrupt, OSError):
-                    data = ''
-
-                if data == '':
-                    sys.exit(0)
+        if shutting_down:
+            break
 
 
 
