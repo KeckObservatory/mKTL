@@ -14,15 +14,15 @@ import logging
 import mktl
 import select
 import signal
-import socket
 import sys
+import threading
 import time
 
 logging.basicConfig(format='%(created)f %(message)s', level=logging.INFO)
 
 terminated = set()
 parent_process = os.getppid()
-notify_send, notify_receive = socket.socketpair()
+triggered = threading.Event()
 
 
 def main():
@@ -83,14 +83,9 @@ def main():
     # All that's left is to keep running, and exit cleanly if the parent
     # process stops for any reason.
 
-    mask = select.POLLIN | select.POLLPRI
-    poller = select.poll()
-    poller.register(notify_receive, mask)
-    notify_fd = notify_receive.fileno()
-
     while True:
         try:
-            events = poller.poll(30000)
+            spinning = triggered.wait(30)
         except (KeyboardInterrupt, SystemExit):
             break
 
@@ -98,11 +93,9 @@ def main():
             # The parent process was reassigned, it's time to exit.
             sys.exit(0)
 
-        for descriptor,event in events:
-            if descriptor == notify_fd:
-                # poll() calls will now return immediately. Introduce
-                # a short sleep to avoid burning CPU.
-                time.sleep(0.1)
+        if spinning:
+            # Introduce a short sleep to avoid burning CPU.
+            time.sleep(0.1)
 
 
 
@@ -149,10 +142,10 @@ def check_watched(watched):
             try:
                 os.kill(parent_process, signal_number)
             except ProcessLookupError:
-                notify_send.send(b'Parent gone, time to exit')
+                triggered.set()
 
             if signal_number == signal.SIGTERM:
-                notify_send.send(b'Wake up')
+                triggered.set()
                 terminated.add(parent_process)
 
 
