@@ -626,7 +626,11 @@ class Daemon:
             self._previous_sigint(signal_number, stack_frame)
         elif self._previous_sigint == signal.SIG_DFL:
             signal.signal(signal_number, signal.SIG_DFL)
-            signal.raise_signal(signal_number)
+            try:
+                # Added in Python 3.8.
+                signal.raise_signal(signal_number)
+            except AttributeError:
+                os.kill(os.getpid(), signal_number)
 
 
     def _cleanup_sigterm(self, signal_number, stack_frame):
@@ -643,7 +647,11 @@ class Daemon:
             self._previous_sigterm(signal_number, stack_frame)
         elif self._previous_sigterm == signal.SIG_DFL:
             signal.signal(signal_number, signal.SIG_DFL)
-            signal.raise_signal(signal_number)
+            try:
+                # Added in Python 3.8.
+                signal.raise_signal(signal_number)
+            except AttributeError:
+                os.kill(os.getpid(), signal_number)
 
 
     def _cleanup_wrapper(self, *args, **kwargs):
